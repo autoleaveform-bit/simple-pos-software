@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple POS Software</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .container {
+            max-width: 900px;
+            margin: auto;
+        }
+        /* Custom print styles for A5 invoice */
+        @media print {
+            body {
+                background-color: #fff;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .invoice-preview {
+                width: 148mm; /* A5 width */
+                height: 210mm; /* A5 height */
+                margin: 0 auto;
+                padding-top: 25.4mm; /* 1 inch top padding for bill pad */
+                padding-left: 15mm;
+                padding-right: 15mm;
+                padding-bottom: 15mm;
+                box-sizing: border-box;
+                font-family: sans-serif;
+            }
+            .invoice-content-box {
+                height: 120mm; /* Fixed height for consistent layout */
+                display: flex;
+                flex-direction: column;
+                justify-content: space-between;
+            }
+            .invoice-preview .total-section {
+                padding-top: 10px;
+                margin-top: 10px;
+                border: none !important;
+            }
+            .paid-stamp {
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%) rotate(-25deg);
+                font-size: 5rem; /* Larger font size for the stamp */
+                font-weight: bold;
+                color: #4CAF50;
+                opacity: 0.5;
+                border: 5px solid #4CAF50; /* Thicker border */
+                padding: 15px 30px; /* More padding */
+                border-radius: 10px;
+                white-space: nowrap;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 p-6">
+
+    <div id="app" class="container bg-white shadow-xl rounded-2xl p-8 transition-all duration-300">
+        <h1 class="text-4xl font-bold text-center text-gray-800 mb-8">Simple POS Software</h1>
+
+        <!-- User ID display -->
+        <div id="user-id-display" class="bg-blue-100 text-blue-800 p-3 rounded-xl mb-6 text-sm flex items-center justify-between no-print">
+            <span class="font-medium">User ID:</span>
+            <span id="user-id" class="ml-2 font-mono break-all text-xs sm:text-sm">...</span>
+        </div>
+
+        <!-- Notification Message Box -->
+        <div id="message-box" class="fixed top-5 right-5 z-50 p-4 rounded-xl shadow-lg transform translate-x-full transition-transform duration-500 ease-in-out"></div>
+
+        <div id="main-form" class="transition-opacity duration-300">
+            <!-- Customer Information -->
+            <div class="mb-8">
+                <h2 class="text-2xl font-semibold text-gray-700 mb-4">Customer Information</h2>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <input type="text" id="memo-no" placeholder="Memo Number (Optional)" class="input-field col-span-1 sm:col-span-2 lg:col-span-3">
+                    <input type="text" id="customer-name" placeholder="Customer Name" class="input-field">
+                    <input type="text" id="customer-address" placeholder="Address" class="input-field">
+                    <input type="tel" id="customer-phone" placeholder="Phone Number" class="input-field">
+                </div>
+            </div>
+    
+            <!-- Customer History Lookup -->
+            <div class="mb-8 no-print">
+                <h2 class="text-2xl font-semibold text-gray-700 mb-4">View Past Bills</h2>
+                <div class="flex items-end gap-4">
+                    <div class="flex-grow">
+                        <label for="customer-lookup" class="text-sm font-medium text-gray-600">Search for Customer Name</label>
+                        <input list="customer-list" id="customer-lookup" class="input-field w-full mt-1" placeholder="Enter customer name...">
+                        <datalist id="customer-list"></datalist>
+                    </div>
+                    <button id="lookup-btn" class="bg-blue-600 text-white py-2 px-6 rounded-xl hover:bg-blue-700 transition-colors duration-200">
+                        Search
+                    </button>
+                </div>
+                <div id="customer-history-result" class="bg-gray-50 rounded-xl p-4 mt-4 hidden">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-bold text-gray-700">Total Due:</span>
+                        <span id="total-due-lookup" class="font-bold text-xl text-red-500">0.00 BDT</span>
+                    </div>
+                    <div id="customer-bills-list" class="space-y-2 text-sm text-gray-600">
+                        <!-- Bill history will be displayed here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Payment Collection Section -->
+            <div class="mb-8 no-print">
+                <h2 class="text-2xl font-semibold text-gray-700 mb-4">Submit Due Payment</h2>
+                <div class="flex items-end gap-4">
+                    <div class="flex-grow">
+                        <label for="payment-memo-no" class="text-sm font-medium text-gray-600">Search for Memo Number</label>
+                        <input type="text" id="payment-memo-no" class="input-field w-full mt-1" placeholder="Enter memo number...">
+                    </div>
+                    <button id="find-memo-btn" class="bg-blue-600 text-white py-2 px-6 rounded-xl hover:bg-blue-700 transition-colors duration-200">
+                        Search
+                    </button>
+                </div>
+                <div id="memo-details-container" class="bg-gray-50 rounded-xl p-4 mt-4 hidden">
+                    <p class="mb-2"><strong>Memo No.:</strong> <span id="payment-memo-display"></span></p>
+                    <p class="mb-2"><strong>Customer Name:</strong> <span id="payment-customer-name-display"></span></p>
+                    <p class="mb-2"><strong>Total Amount:</strong> <span id="payment-total-amount-display"></span> BDT</p>
+                    <p class="mb-4"><strong>Due:</strong> <span id="payment-due-amount-display" class="font-bold text-red-500"></span> BDT</p>
+                    <div class="flex items-end gap-4 mt-4">
+                        <div class="flex-grow">
+                            <label for="payment-amount" class="text-sm font-medium text-gray-600">Payment Amount</label>
+                            <input type="number" id="payment-amount" min="0" step="0.01" placeholder="Enter payment amount" class="input-field w-full mt-1">
+                        </div>
+                        <button id="submit-payment-btn" class="bg-green-600 text-white py-2 px-6 rounded-xl hover:bg-green-700 transition-colors duration-200">
+                            Submit
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bill Items Table -->
+            <div class="mb-8">
+                <h2 class="text-2xl font-semibold text-gray-700 mb-4">Item Details</h2>
+                <div class="bg-gray-50 rounded-xl p-4 shadow-inner">
+                    <!-- Table Headers -->
+                    <div class="grid grid-cols-8 gap-4 font-bold text-gray-600 mb-3 text-sm sm:text-base">
+                        <span>No.</span>
+                        <span>Description</span>
+                        <span class="no-print">Calculation</span>
+                        <span class="no-print">Height</span>
+                        <span class="no-print">Width</span>
+                        <span>Quantity</span>
+                        <span>Rate</span>
+                        <span>Total</span>
+                    </div>
+                    <div id="item-list">
+                        <!-- Item rows will be dynamically generated by JS -->
+                    </div>
+                </div>
+            </div>
+    
+            <!-- Total and Due Section -->
+            <div class="flex justify-end items-center mb-8">
+                <div class="w-full sm:w-1/2 p-6 bg-gray-50 rounded-xl shadow-inner">
+                    <div class="flex justify-between items-center mb-4">
+                        <span class="text-lg font-semibold text-gray-700">Grand Total:</span>
+                        <span id="grand-total" class="text-2xl font-bold text-gray-800">0.00 BDT</span>
+                    </div>
+                    <div class="flex justify-between items-center mb-4">
+                        <span class="text-lg font-semibold text-gray-700">Advance Payment:</span>
+                        <input type="number" id="advance-payment" value="0.00" min="0" step="0.01" class="input-field w-32 text-right">
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-lg font-semibold text-gray-700">Due:</span>
+                        <span id="due-amount" class="text-2xl font-bold text-red-500">0.00 BDT</span>
+                    </div>
+                </div>
+            </div>
+    
+            <!-- Action Buttons -->
+            <div class="flex justify-center gap-4 no-print">
+                <button id="create-bill-btn" class="bg-green-600 text-white py-3 px-8 rounded-xl text-xl font-bold hover:bg-green-700 transition-colors duration-200 shadow-md">
+                    Create Bill
+                </button>
+            </div>
+        </div>
+        
+        <!-- Invoice Preview Section -->
+        <div id="invoice-preview-container" class="hidden transition-opacity duration-300">
+            <div class="flex justify-end mb-4 no-print">
+                <button id="back-to-form-btn" class="bg-gray-500 text-white py-2 px-6 rounded-xl hover:bg-gray-600 transition-colors duration-200 mr-2">
+                    Go Back
+                </button>
+                <button id="print-btn" class="bg-blue-600 text-white py-2 px-6 rounded-xl hover:bg-blue-700 transition-colors duration-200">
+                    Print
+                </button>
+            </div>
+            <div class="invoice-preview bg-white rounded-xl shadow-md p-8">
+                <!-- Content will be generated by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, where, serverTimestamp, getDocs, updateDoc, doc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        setLogLevel('debug');
+
+        // Firestore and Auth setup
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        let userId = null;
+
+        // UI Elements
+        const mainForm = document.getElementById('main-form');
+        const invoicePreviewContainer = document.getElementById('invoice-preview-container');
+        const invoicePreview = document.querySelector('.invoice-preview');
+        const createBillBtn = document.getElementById('create-bill-btn');
+        const backBtn = document.getElementById('back-to-form-btn');
+        const printBtn = document.getElementById('print-btn');
+        const itemList = document.getElementById('item-list');
+        const grandTotalDisplay = document.getElementById('grand-total');
+        const dueAmountDisplay = document.getElementById('due-amount');
+        const advancePaymentInput = document.getElementById('advance-payment');
+        const messageBox = document.getElementById('message-box');
+        const userIdDisplay = document.getElementById('user-id');
+        const memoNoInput = document.getElementById('memo-no');
+        const customerNameInput = document.getElementById('customer-name');
+        const customerAddressInput = document.getElementById('customer-address');
+        const customerPhoneInput = document.getElementById('customer-phone');
+        const customerLookupInput = document.getElementById('customer-lookup');
+        const customerListDatalist = document.getElementById('customer-list');
+        const lookupBtn = document.getElementById('lookup-btn');
+        const customerHistoryResult = document.getElementById('customer-history-result');
+        const totalDueLookupDisplay = document.getElementById('total-due-lookup');
+        const customerBillsList = document.getElementById('customer-bills-list');
+        
+        // Payment Collection UI
+        const findMemoBtn = document.getElementById('find-memo-btn');
+        const paymentMemoInput = document.getElementById('payment-memo-no');
+        const memoDetailsContainer = document.getElementById('memo-details-container');
+        const paymentMemoDisplay = document.getElementById('payment-memo-display');
+        const paymentCustomerNameDisplay = document.getElementById('payment-customer-name-display');
+        const paymentTotalAmountDisplay = document.getElementById('payment-total-amount-display');
+        const paymentDueAmountDisplay = document.getElementById('payment-due-amount-display');
+        const paymentAmountInput = document.getElementById('payment-amount');
+        const submitPaymentBtn = document.getElementById('submit-payment-btn');
+        
+        let currentMemoDoc = null;
+
+        // Authentication logic
+        async function signIn() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                userId = auth.currentUser?.uid;
+                userIdDisplay.textContent = userId;
+                showToast(`Login successful!`, 'bg-green-500');
+                // Load customer names after successful sign-in
+                loadCustomerNames();
+            } catch (error) {
+                console.error("Firebase Auth Error:", error);
+                showToast(`Login failed.`, 'bg-red-500');
+            }
+        }
+        signIn();
+
+        // Utility to show temporary messages
+        function showToast(message, bgColor) {
+            messageBox.textContent = message;
+            messageBox.className = `fixed top-5 right-5 z-50 p-4 text-white rounded-xl shadow-lg transition-transform duration-500 ease-in-out transform translate-x-0 ${bgColor}`;
+            setTimeout(() => {
+                messageBox.classList.add('translate-x-full');
+            }, 3000);
+        }
+        
+        // Dynamically create 9 item rows
+        function createItemRows() {
+            itemList.innerHTML = '';
+            for (let i = 1; i <= 9; i++) {
+                const newRow = document.createElement('div');
+                newRow.classList.add('item-row', 'grid', 'grid-cols-8', 'gap-4', 'mb-3', 'items-center');
+                newRow.innerHTML = `
+                    <span class="serial-no text-gray-500">${i}</span>
+                    <input type="text" placeholder="Item" class="input-field item-description">
+                    <select class="input-field calculation-type">
+                        <option value="rate">Rate</option>
+                        <option value="size">Size</option>
+                        <option value="total">Total</option>
+                    </select>
+                    <input type="number" min="0" step="0.01" placeholder="Height" class="input-field size-field hidden height">
+                    <input type="number" min="0" step="0.01" placeholder="Width" class="input-field size-field hidden width">
+                    <input type="number" value="1" min="1" class="input-field quantity">
+                    <input type="number" value="0.00" min="0" step="0.01" class="input-field rate">
+                    <span class="total-price text-gray-700 font-medium">0.00</span>
+                `;
+                itemList.appendChild(newRow);
+                attachInputListeners(newRow);
+            }
+        }
+        createItemRows(); // Call this function on page load
+
+        // Update totals and show/hide size fields
+        function attachInputListeners(row) {
+            const calcTypeSelect = row.querySelector('.calculation-type');
+            const heightInput = row.querySelector('.height');
+            const widthInput = row.querySelector('.width');
+            const quantityInput = row.querySelector('.quantity');
+            const rateInput = row.querySelector('.rate');
+            const totalPriceSpan = row.querySelector('.total-price');
+            
+            const updateRowTotal = () => {
+                const calcType = calcTypeSelect.value;
+                const quantity = parseFloat(quantityInput.value) || 0;
+                const rate = parseFloat(rateInput.value) || 0;
+                let total = 0;
+
+                if (calcType === 'size') {
+                    const height = parseFloat(heightInput.value) || 0;
+                    const width = parseFloat(widthInput.value) || 0;
+                    total = (height * width) * quantity * rate;
+                } else if (calcType === 'rate') {
+                    total = quantity * rate;
+                } else if (calcType === 'total') {
+                    total = rate;
+                }
+                
+                totalPriceSpan.textContent = total.toFixed(2);
+                updateGrandTotal();
+            };
+            
+            const toggleSizeFields = () => {
+                if (calcTypeSelect.value === 'size') {
+                    heightInput.classList.remove('hidden');
+                    widthInput.classList.remove('hidden');
+                } else {
+                    heightInput.classList.add('hidden');
+                    widthInput.classList.add('hidden');
+                }
+                updateRowTotal();
+            };
+
+            calcTypeSelect.addEventListener('change', toggleSizeFields);
+            heightInput.addEventListener('input', updateRowTotal);
+            widthInput.addEventListener('input', updateRowTotal);
+            quantityInput.addEventListener('input', updateRowTotal);
+            rateInput.addEventListener('input', updateRowTotal);
+        }
+
+        // Recalculate grand total and due amount
+        function updateGrandTotal() {
+            let total = 0;
+            const itemRows = itemList.querySelectorAll('.item-row');
+            itemRows.forEach(row => {
+                const priceSpan = row.querySelector('.total-price');
+                total += parseFloat(priceSpan.textContent) || 0;
+            });
+            
+            const advancePayment = parseFloat(advancePaymentInput.value) || 0;
+            const dueAmount = total - advancePayment;
+
+            grandTotalDisplay.textContent = `${total.toFixed(2)} BDT`;
+            dueAmountDisplay.textContent = `${dueAmount.toFixed(2)} BDT`;
+        }
+        
+        // Listen for advance payment changes
+        advancePaymentInput.addEventListener('input', updateGrandTotal);
+
+        // Save the bill to Firestore
+        createBillBtn.addEventListener('click', async () => {
+            if (!userId) {
+                showToast('Logging in, please wait a moment.', 'bg-red-500');
+                return;
+            }
+            
+            const customerName = customerNameInput.value || 'Guest';
+            const customerAddress = customerAddressInput.value || '';
+            const customerPhone = customerPhoneInput.value || '';
+            const memoNo = memoNoInput.value || 'N/A';
+            
+            const itemData = [];
+            const itemRows = itemList.querySelectorAll('.item-row');
+            itemRows.forEach(row => {
+                const calcType = row.querySelector('.calculation-type').value;
+                itemData.push({
+                    description: row.querySelector('.item-description').value,
+                    quantity: parseFloat(row.querySelector('.quantity').value) || 0,
+                    rate: parseFloat(row.querySelector('.rate').value) || 0,
+                    total: parseFloat(row.querySelector('.total-price').textContent) || 0,
+                    // Optionally store size values for records, but not for print
+                    calcType: calcType,
+                    height: calcType === 'size' ? (parseFloat(row.querySelector('.height').value) || 0) : null,
+                    width: calcType === 'size' ? (parseFloat(row.querySelector('.width').value) || 0) : null,
+                });
+            });
+
+            const grandTotal = parseFloat(grandTotalDisplay.textContent) || 0;
+            const dueAmount = parseFloat(dueAmountDisplay.textContent) || 0;
+            const advancePayment = parseFloat(advancePaymentInput.value) || 0;
+
+            const billData = {
+                memoNo: memoNo,
+                customerName: customerName,
+                customerAddress: customerAddress,
+                customerPhone: customerPhone,
+                items: JSON.stringify(itemData), // Store as JSON string
+                totalAmount: grandTotal,
+                advancePayment: advancePayment,
+                dueAmount: dueAmount,
+                isPaid: dueAmount <= 0,
+                createdAt: serverTimestamp(),
+                userId: userId,
+            };
+
+            try {
+                const billsRef = collection(db, `artifacts/${appId}/public/data/bills`);
+                const docRef = await addDoc(billsRef, billData);
+                showToast('Bill created successfully!', 'bg-green-500');
+                
+                // Show the invoice preview
+                generateInvoicePreview({...billData, id: docRef.id});
+                mainForm.classList.add('hidden');
+                invoicePreviewContainer.classList.remove('hidden');
+
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                showToast(`Failed to create bill.`, 'bg-red-500');
+            }
+        });
+
+        // Generate and display invoice for printing
+        function generateInvoicePreview(bill) {
+            const parsedItems = JSON.parse(bill.items);
+            const today = new Date();
+            const dateString = today.toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+            });
+
+            // Filter out items with a total value of 0
+            const printableItems = parsedItems.filter(item => item.total > 0);
+
+            let itemsHtml = printableItems.map((item, index) => {
+                let descriptionWithOptionalSize = item.description;
+                if (item.calcType === 'size') {
+                    descriptionWithOptionalSize += ` (${item.height} x ${item.width})`;
+                }
+                return `
+                    <tr class="border-b border-gray-200">
+                        <td class="py-2 text-sm">${index + 1}</td>
+                        <td class="py-2 text-sm">${descriptionWithOptionalSize}</td>
+                        <td class="py-2 text-sm">${item.quantity}</td>
+                        <td class="py-2 text-sm">${item.rate}</td>
+                        <td class="py-2 text-sm">${item.total.toFixed(2)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            invoicePreview.innerHTML = `
+                <div class="flex justify-between mb-6">
+                    <p class="text-xs">Date: ${dateString}</p>
+                    <p class="text-xs">Memo No.: ${bill.memoNo}</p>
+                </div>
+                <div class="text-center mb-6">
+                    <h2 class="text-2xl font-bold">Sales Bill</h2>
+                </div>
+                <div class="mb-4 text-sm">
+                    <p><strong>Customer Name:</strong> ${bill.customerName}</p>
+                    <p><strong>Address:</strong> ${bill.customerAddress || 'N/A'}</p>
+                    <p><strong>Phone:</strong> ${bill.customerPhone || 'N/A'}</p>
+                </div>
+                <div class="border-t border-black p-4 mt-6 invoice-content-box">
+                    <table class="w-full text-left table-auto">
+                        <thead>
+                            <tr class="border-b border-gray-300 font-medium text-xs sm:text-sm">
+                                <th class="py-2">No.</th>
+                                <th class="py-2">Description</th>
+                                <th class="py-2">Quantity</th>
+                                <th class="py-2">Rate</th>
+                                <th class="py-2">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${itemsHtml}
+                        </tbody>
+                    </table>
+                    <div class="total-section flex flex-col items-end text-sm sm:text-base">
+                        <div class="flex justify-between w-1/2 font-bold mb-1">
+                            <span>Grand Total:</span>
+                            <span>${bill.totalAmount.toFixed(2)} BDT</span>
+                        </div>
+                        <div class="flex justify-between w-1/2 font-bold mb-1">
+                            <span>Advance Payment:</span>
+                            <span>${bill.advancePayment.toFixed(2)} BDT</span>
+                        </div>
+                        <div class="flex justify-between w-1/2 font-bold text-red-500">
+                            <span>Due:</span>
+                            <span>${bill.dueAmount.toFixed(2)} BDT</span>
+                        </div>
+                    </div>
+                </div>
+                ${bill.isPaid ? '<div class="paid-stamp">Paid</div>' : ''}
+                <div class="flex flex-col mt-10">
+                    <p class="text-sm font-medium">Memo By:</p>
+                    <p class="text-sm font-medium mt-10">Signature:</p>
+                </div>
+            `;
+        }
+
+        // Go back to the main form
+        backBtn.addEventListener('click', () => {
+            invoicePreviewContainer.classList.add('hidden');
+            mainForm.classList.remove('hidden');
+        });
+
+        // Print the invoice
+        printBtn.addEventListener('click', () => {
+            window.print();
+        });
+
+        // --- New Logic for Customer History Lookup ---
+        
+        // Load unique customer names for the datalist
+        async function loadCustomerNames() {
+            if (!userId) return;
+
+            const billsRef = collection(db, `artifacts/${appId}/public/data/bills`);
+            onSnapshot(billsRef, (snapshot) => {
+                const customerNames = new Set();
+                snapshot.forEach((doc) => {
+                    const bill = doc.data();
+                    if (bill.customerName) {
+                        customerNames.add(bill.customerName);
+                    }
+                });
+                customerListDatalist.innerHTML = Array.from(customerNames).map(name => `<option value="${name}">`).join('');
+            });
+        }
+        
+        // Handle lookup button click and input change
+        lookupBtn.addEventListener('click', () => {
+            const customerName = customerLookupInput.value.trim();
+            if (customerName) {
+                fetchCustomerHistory(customerName);
+            } else {
+                showToast('Please enter a customer name.', 'bg-red-500');
+            }
+        });
+
+        // Fetch and display customer history
+        function fetchCustomerHistory(customerName) {
+            const billsRef = collection(db, `artifacts/${appId}/public/data/bills`);
+            const q = query(billsRef, where('customerName', '==', customerName));
+            
+            onSnapshot(q, (snapshot) => {
+                let totalDue = 0;
+                let billsHtml = '';
+
+                snapshot.forEach((doc) => {
+                    const bill = doc.data();
+                    totalDue += bill.dueAmount;
+                    const date = bill.createdAt ? bill.createdAt.toDate().toLocaleDateString('en-US') : 'No date';
+                    billsHtml += `
+                        <div class="border-b last:border-b-0 py-2">
+                            <p><strong>Memo No.:</strong> ${bill.memoNo} - <strong>Date:</strong> ${date}</p>
+                            <p class="pl-2"><strong>Total:</strong> ${bill.totalAmount.toFixed(2)} BDT, <strong>Due:</strong> <span class="text-red-500 font-bold">${bill.dueAmount.toFixed(2)} BDT</span></p>
+                        </div>
+                    `;
+                });
+
+                if (snapshot.empty) {
+                    billsHtml = `<p class="text-gray-500">No bills found for this customer.</p>`;
+                }
+
+                totalDueLookupDisplay.textContent = `${totalDue.toFixed(2)} BDT`;
+                customerBillsList.innerHTML = billsHtml;
+                customerHistoryResult.classList.remove('hidden');
+            }, (error) => {
+                console.error("Error fetching customer history: ", error);
+                showToast('Failed to fetch due amount.', 'bg-red-500');
+            });
+        }
+        
+        // --- New Logic for Payment Collection ---
+        findMemoBtn.addEventListener('click', async () => {
+            const memoNo = paymentMemoInput.value.trim();
+            if (!memoNo) {
+                showToast('Please enter a memo number.', 'bg-red-500');
+                return;
+            }
+
+            if (!userId) {
+                showToast('Logging in, please wait a moment.', 'bg-red-500');
+                return;
+            }
+
+            try {
+                const billsRef = collection(db, `artifacts/${appId}/public/data/bills`);
+                const q = query(billsRef, where('memoNo', '==', memoNo));
+                const querySnapshot = await getDocs(q);
+
+                if (querySnapshot.empty) {
+                    showToast('This memo number was not found.', 'bg-red-500');
+                    memoDetailsContainer.classList.add('hidden');
+                    currentMemoDoc = null;
+                    return;
+                }
+
+                const docSnapshot = querySnapshot.docs[0];
+                currentMemoDoc = docSnapshot;
+                const bill = docSnapshot.data();
+
+                paymentMemoDisplay.textContent = bill.memoNo;
+                paymentCustomerNameDisplay.textContent = bill.customerName;
+                paymentTotalAmountDisplay.textContent = bill.totalAmount.toFixed(2);
+                paymentDueAmountDisplay.textContent = bill.dueAmount.toFixed(2);
+                paymentAmountInput.value = '';
+                
+                memoDetailsContainer.classList.remove('hidden');
+                
+            } catch (e) {
+                console.error("Error fetching memo: ", e);
+                showToast('Failed to find memo.', 'bg-red-500');
+            }
+        });
+
+        submitPaymentBtn.addEventListener('click', async () => {
+            if (!currentMemoDoc) {
+                showToast('Please find a memo first.', 'bg-red-500');
+                return;
+            }
+
+            const paymentAmount = parseFloat(paymentAmountInput.value) || 0;
+            const currentBill = currentMemoDoc.data();
+            const newAdvancePayment = (currentBill.advancePayment || 0) + paymentAmount;
+            const newDueAmount = currentBill.totalAmount - newAdvancePayment;
+
+            if (newDueAmount < 0) {
+                showToast('The payment amount cannot exceed the due amount.', 'bg-red-500');
+                return;
+            }
+
+            try {
+                await updateDoc(doc(db, `artifacts/${appId}/public/data/bills`, currentMemoDoc.id), {
+                    advancePayment: newAdvancePayment,
+                    dueAmount: newDueAmount,
+                    isPaid: newDueAmount <= 0
+                });
+                
+                showToast('Payment submitted successfully!', 'bg-green-500');
+                
+                // Update the display with new values
+                paymentDueAmountDisplay.textContent = newDueAmount.toFixed(2);
+                paymentAmountInput.value = '';
+
+            } catch (e) {
+                console.error("Error updating document: ", e);
+                showToast('Failed to submit payment.', 'bg-red-500');
+            }
+        });
+
+    </script>
+</body>
+</html>
